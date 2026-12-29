@@ -2,7 +2,7 @@
 
 A sleek and modern OSC for [mpv](https://mpv.io/). This project is a fork of ModernX that enhances functionality by adding more features while preserving the core standards of mpv's OSC.
 
-![modernz_preview](https://github.com/user-attachments/assets/69a967ae-cf8a-4a92-9193-4799f901cd94)
+<img width="937" height="545" alt="mpv" src="https://github.com/user-attachments/assets/cf026f11-15e0-44b5-a454-886f27b55f1b" />
 
 <p align="center">
   <a href="#installation"><strong>Installation »</strong></a><br>
