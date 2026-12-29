@@ -1,3 +1,4 @@
+-- KDE Edition V1.0 | local modifications for mpv on Linux
 -- ModernZ v0.3.3 (https://github.com/Samillion/ModernZ)
 --
 -- This script is a derivative of the original mpv-osc-modern by maoiscat
@@ -19,6 +20,11 @@ mp.set_property("osc", "no")
 -- default user option values
 -- do not touch, change them in modernz.conf
 local user_opts = {
+    clean_title = true,
+    audio_badge = true,
+    resolution_badge = true,
+    local_preview = true,
+    adaptive_controls = true,
     -- Language and display
     language = "default",                  -- set language
     layout = "default",                    -- set layout: default, compact, mini, seekbar
@@ -222,7 +228,7 @@ local user_opts = {
     -- title mouse actions
     title_mbtn_left_command = "script-binding stats/display-page-5",
     title_mbtn_mid_command = "show-text ${path}",
-    title_mbtn_right_command = "script-binding select/select-watch-history",
+    title_mbtn_right_command = "ignore",
 
     -- chapter title mouse actions
     chapter_title_mbtn_left_command = "script-binding select/select-chapter",
@@ -514,9 +520,118 @@ local thumbfast = {
     available = false
 }
 
+-- Built-in local fallback. A Thumbfast announcement takes priority.
+local preview = {}
+do
+    local external, source, folder, job, pending, target, shown, cached, failed
+    local w,h,serial = 160,90,0
+    local frame
+    local function hide()
+        if shown then mp.commandv("overlay-remove", 46); shown=nil end
+    end
+    local function clear()
+        if pending then pending:kill(); pending=nil end
+        target=nil
+        hide()
+        if job then mp.abort_async_command(job); job=nil end
+        serial=serial+1
+    end
+    local function reset()
+        clear()
+        source,cached,failed=nil,nil,nil
+        if frame then os.remove(frame); frame=nil end
+        if folder then os.remove(folder); folder=nil end
+        if not external then thumbfast={width=0,height=0,disabled=true,available=false} end
+    end
+    function preview.external(data)
+        reset()
+        external=true
+        thumbfast=data
+    end
+    local function draw()
+        if not target or cached~=target.sec then return end
+        local key=tostring(cached)..":"..target.x..":"..target.y
+        if shown==key then return end
+        mp.commandv("overlay-add",46,target.x,target.y,frame,0,"bgra",w,h,4*w)
+        shown=key
+    end
+    local function unavailable()
+        failed=true
+        thumbfast.disabled=true
+        clear()
+        msg.warn("Local seek preview unavailable for this file. Check ffmpeg and the video codec.")
+    end
+    local function generate()
+        pending=nil
+        if not target or not source then return end
+        if not folder then
+            local r=mp.command_native({name="subprocess", args={"mktemp","-d","/tmp/modernz.XXXXXXXXXX"},capture_stdout=true,playback_only=false})
+            folder=r and r.status==0 and r.stdout:match("^(/tmp/modernz%.%w+)%s*$") or nil
+            if not folder then return unavailable() end
+        end
+        local sec,id=target.sec,serial
+        cached=nil
+        if frame then os.remove(frame); frame=nil end
+        local path=folder.."/frame-"..id
+        local dir=folder
+        local vf=string.format("scale=%d:%d:force_original_aspect_ratio=decrease,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,format=bgra",w,h,w,h)
+        job=mp.command_native_async({name="subprocess",playback_only=true,capture_stderr=true,
+            args={"ffmpeg","-nostdin","-loglevel","error","-y","-threads","2","-ss",tostring(sec),
+            "-protocol_whitelist","file","-i",source,"-map","0:V:0","-an","-sn","-frames:v","1",
+            "-vf",vf,"-threads","1","-f","rawvideo",path}},function(ok,r)
+            if serial~=id then
+                os.remove(path)
+                if dir~=folder then os.remove(dir) end
+                return
+            end
+            frame=path
+            job=nil
+            local info=utils.file_info(path)
+            if not ok or not r or r.status~=0 or not info or info.size~=w*h*4 then return unavailable() end
+            cached=sec
+            draw()
+        end)
+    end
+    function preview.send(action,t,x,y)
+        if external then
+            if action=="clear" then mp.commandv("script-message-to","thumbfast","clear")
+            else mp.commandv("script-message-to","thumbfast","thumb",t,x,y) end
+            return
+        end
+        if action=="clear" or not source or failed or y<0 or x<0 then
+            if target then clear() end
+            return
+        end
+        local sec=math.max(0,math.min(math.floor(t),math.floor(mp.get_property_number("duration",1)-1)))
+        if target and target.sec==sec then target.x=x; target.y=y; draw(); return end
+        clear()
+        target={sec=sec,x=x,y=y}
+        if cached==sec then draw() else pending=mp.add_timeout(0.14,generate) end
+    end
+    mp.register_event("file-loaded",function()
+        reset()
+        if external or not user_opts.local_preview then return end
+        local path=mp.get_property("path","")
+        local video=mp.get_property_native("current-tracks/video")
+        if not video or video.image or video.albumart or path:find("://",1,true) or mp.get_property_number("duration",0)<2 then return end
+        if path:sub(1,1)~="/" then path=utils.join_path(mp.get_property("working-directory","."),path) end
+        local info=utils.file_info(path)
+        if not info or not info.is_file then return end
+        source=path
+        w,h=160,90
+        local a=mp.get_property_number("video-params/aspect",1.77)
+        if mp.get_property_number("video-params/rotate",0)%180==90 and a>0 then a=1/a end
+        if a<1 then w,h=72,128 end
+        thumbfast={width=w,height=h,available=true,disabled=false}
+    end)
+    mp.register_event("end-file",reset)
+    mp.register_event("shutdown",reset)
+end
+
 local platform = mp.get_property("platform")
 local tick_delay = 1 / 60
-local window_control_box_width = 150
+-- Dolphin-style buttons, measured in mpv OSD pixels.
+local wc_pitch_px, wc_height_px = 20, 24
 local is_december = os.date("*t").month == 12
 local UNICODE_MINUS = string.char(0xe2, 0x88, 0x92)  -- UTF-8 for U+2212 MINUS SIGN
 
@@ -1745,7 +1860,7 @@ local function render_elements(master_ass, osc_vis, wc_vis)
                                 elem_ass:round_rect_cw(-thumb_pad * r_w, -thumb_pad * r_h, (thumbfast.width + thumb_pad) * r_w, (thumbfast.height + thumb_pad) * r_h, thumb_radius)
                                 elem_ass:draw_stop()
 
-                                mp.commandv("script-message-to", "thumbfast", "thumb", hover_sec, thumb_x, math.floor(thumb_y_px / r_h + 0.5))
+                                preview.send("thumb", hover_sec, thumb_x, math.floor(thumb_y_px / r_h + 0.5))
                             end
 
                             -- Keep tooltips anchored to the thumbnail center even at window edges
@@ -1763,7 +1878,7 @@ local function render_elements(master_ass, osc_vis, wc_vis)
 
                         draw_tooltip(elem_ass, tx, ty, tooltip_width, slider_lo.tooltip_style, tooltiplabel, slider_lo.alpha)
                     elseif element.thumbnailable and thumbfast.available then
-                        mp.commandv("script-message-to", "thumbfast", "clear")
+                        preview.send("clear")
                     end
                 end
             end
@@ -1791,7 +1906,7 @@ local function render_elements(master_ass, osc_vis, wc_vis)
             end
 
             -- apply blur effect if "glow" is in hover effects
-            if hovered and hover_effects.glow then
+            if hovered and hover_effects.glow and not button_lo.fixed_icon then
                 local shadow_ass = assdraw.ass_new()
                 shadow_ass:merge(style_ass)
                 shadow_ass:append("{\\blur" .. user_opts.button_glow_amount .. "}" .. hoverstyle .. buttontext)
@@ -2037,33 +2152,29 @@ local function window_controls()
 
     local lo
     local ontop_active = user_opts.ontop_button and window_controls_enabled() and user_opts.ontop_in_topbar and state.ontop
-    local controlbox_w = (user_opts.window_controls and window_control_box_width or 0)
+    local sx, sy = get_virt_scale_factor()
+    if sx <= 0 or sy <= 0 then sx, sy = 1, 1 end
+    local pitch, height = wc_pitch_px * sx, wc_height_px * sy
+    local controlbox_w = user_opts.window_controls and 3 * pitch or 0
     local controlbox_left = wc_geo.w - controlbox_w
     local titlebox_left = ontop_active and 50 or wc_geo.x
     local button_y = wc_geo.y - (wc_geo.h / 2)
-    local first_geo  = {x = controlbox_left + 25,  y = button_y, an = 5, w = 50, h = wc_geo.h}
-    local second_geo = {x = controlbox_left + 75, y = button_y, an = 5, w = 49, h = wc_geo.h}
-    local third_geo  = {x = controlbox_left + 125, y = button_y, an = 5, w = 50, h = wc_geo.h}
-
-    -- Window controls
     if user_opts.window_controls then
-        local size_hover = hover_effects.size and
-            string.format("\\fscx%s\\fscy%s", user_opts.button_hover_size, user_opts.button_hover_size) or ""
-        local function wc_hoverstyle(color)
-            return "{\\c&H" .. osc_color_convert(color) .. "&" .. size_hover .. "}"
+        -- Draw at 1/8 pixel precision. Keep the original title and pin scaling.
+        local function wc_button(name, slot, hover_color)
+            local layout = add_layout(name)
+            layout.geometry = {x = controlbox_left + (slot - 0.5) * pitch,
+                               y = height / 2, an = 5, w = pitch, h = height}
+            layout.style = string.format(
+                "{\\bord0\\shad0\\blur0\\1c&H%s&\\fscx%.5f\\fscy%.5f}",
+                osc_color_convert(user_opts.window_controls_color), sx * 100, sy * 100)
+            layout.group = "top"
+            layout.button.hoverstyle = "{\\1c&H" .. osc_color_convert(hover_color) .. "&}"
+            layout.button.fixed_icon = true
         end
-
-        local function wc_button(name, geom, hover_color)
-            lo = add_layout(name)
-            lo.geometry = geom
-            lo.style = osc_styles.window_control
-            lo.group = "top"
-            lo.button.hoverstyle = wc_hoverstyle(hover_color)
-        end
-
-        wc_button("close", third_geo, user_opts.windowcontrols_close_hover) -- Close: 🗙
-        wc_button("maximize", second_geo, user_opts.windowcontrols_max_hover) -- Maximize: 🗖/🗗
-        wc_button("minimize", first_geo, user_opts.windowcontrols_min_hover) -- Minimize: 🗕
+        wc_button("close", 3, user_opts.windowcontrols_close_hover)
+        wc_button("maximize", 2, user_opts.windowcontrols_max_hover)
+        wc_button("minimize", 1, user_opts.windowcontrols_min_hover)
     end
 
     -- ontop button in top bar when ontop is active
@@ -2093,7 +2204,7 @@ local function window_controls()
         -- deadzone below window controls
         local sh_area_y1 = wc_geo.y + get_align(1 - (2 * user_opts.deadzonesize), osc_param.playresy - wc_geo.y, 0, 0)
         add_area("showhide_wc", wc_geo.x, 0, wc_geo.w, sh_area_y1)
-        add_area("window-controls", get_hitbox_coords(controlbox_left, wc_geo.y, wc_geo.an, controlbox_w, wc_geo.h))
+        add_area("window-controls", controlbox_left, 0, wc_geo.w, height)
         if ontop_active then add_area("window-controls-ontop", 0, 0, 50, wc_geo.h) end
         add_area("window-controls-title", titlebox_left, 0, controlbox_left, wc_geo.h)
         -- top bar margins
@@ -2104,6 +2215,96 @@ end
 --
 -- ModernZ Layouts
 --
+
+-- KDE V1.0: display-only title and track badges.
+local ui22 = {}
+do
+    local video_ext, tags, languages = {}, {}, {}
+    for k in ("mkv mp4 m4v avi mov webm wmv mpg mpeg ts m2ts mts flv ogv 3gp vob"):gmatch("%S+") do video_ext[k]=true end
+    for k in ("360p 480p 576p 720p 1080p 1080i 1440p 2160p 4320p 4k uhd web-dl webdl webrip web-rip bluray blu-ray brrip bdrip hdtv dvdrip hdrip remux x264 x265 h264 h265 av1 hevc avc aac ac3 eac3 ddp dd+ dts atmos truehd hdr hdr10 hdr10+ sdr 10bit 8bit esub esubs msub amzn nf"):gmatch("%S+") do tags[k]=true end
+    for k in ("hindi english japanese tamil telugu kannada malayalam punjabi bengali"):gmatch("%S+") do languages[k]=true end
+    function ui22.clean(raw)
+        local stem,ext=raw:match("^(.*)%.([%w]+)$")
+        if not stem or not video_ext[ext:lower()] then return raw end
+        local words={}
+        for token in stem:gsub("([Dd][Dd][Pp]?[257])%.([01])%f[%D]","%1\1%2"):gsub("([Aa][Aa][Cc][257])%.([01])%f[%D]","%1\1%2"):gsub("[._]"," "):gmatch("%S+") do
+            words[#words+1]=token:gsub("\1",".")
+        end
+        local function key(i)
+            return (words[i] or ""):lower():gsub("^[%[%(%{]+",""):gsub("[%]%)%},]+$","")
+        end
+        local year
+        for i=2,#words do
+            local y=tonumber((key(i)))
+            if y and y>=1900 and y<=2099 and #key(i)==4 then year=i end
+        end
+        -- Remove only recognizable technical suffixes, keeping episode numbers.
+        local n=#words
+        while n>1 do
+            local t=key(n)
+            if (t=="1" or t=="0") and (key(n-1)=="5" or key(n-1)=="7" or key(n-1)=="2") and tags[key(n-2)] then
+                n=n-2
+            elseif (t=="audio" and (key(n-1)=="dual" or key(n-1)=="multi")) or
+                   (t=="dl" and key(n-1)=="web") then n=n-2
+            elseif tags[t] or t:match("^ddp%d%.%d$") or t:match("^aac%d%.%d$") or
+               ((t=="5.1" or t=="7.1" or t=="2.0") and tags[key(n-1)]) or
+               ((languages[t] or t=="+" or t=="&") and ((year and n>year) or tags[key(n-1)] or n<#words)) then
+                n=n-1
+            else break end
+        end
+        while n>1 and words[n]=="-" do n=n-1 end
+        if year and year<=n and words[year]:match("^%d%d%d%d$") then words[year]="("..words[year]..")" end
+        return n>0 and table.concat(words," ",1,n) or stem
+    end
+    local codes={hi="HIN",en="ENG",ja="JPN",ta="TAM",te="TEL",ml="MAL",kn="KAN",pa="PAN",bn="BEN",mr="MAR",ko="KOR",fr="FRA",es="SPA",de="DEU",zh="ZHO"}
+    function ui22.language(a)
+        if not a then return end
+        local tag=(a.lang or ""):lower():match("^([a-z]+)")
+        if tag and tag~="und" and tag~="unk" and #tag>=2 and #tag<=3 then return codes[tag] or tag:upper() end
+        local title=(a.title or ""):lower()
+        for name,code in pairs({hindi="HIN",english="ENG",japanese="JPN"}) do
+            if title:find("%f[%a]"..name.."%f[%A]") then return code end
+        end
+    end
+    function ui22.resolution(w,h)
+        if not w or not h or w<=0 or h<=0 then return end
+        local a,b=math.max(w,h),math.min(w,h)
+        if a>=7680 and b>=4000 then return "8K" end
+        if a>=3840 and b>=2000 then return "4K" end
+        return tostring(math.floor(b)).."p"
+    end
+    function ui22.badges(right,y)
+        local function chip(id,text,accent)
+            if not text then return end
+            local fg=accent and osc_color_convert(user_opts.seekbarfg_color) or "FFFFFF"
+            local style="{\\fn"..user_opts.font.."\\fs18\\b1\\bord0\\shad0\\1c&H"..fg.."&}"
+            local width=math.ceil(math.max(estimate_text_width(text,style)+18,#text*11+15))
+            if right-width < (accent and 180 or 236) then return end
+            local geo={x=right-width/2,y=y,an=5,w=width,h=23}
+            new_element(id.."_bg","box")
+            local bg=add_layout(id.."_bg")
+            bg.layer=46
+            bg.geometry=geo
+            bg.style="{\\bord0\\shad0\\1c&H191919&}"
+            bg.box.radius=6
+            bg.alpha[1]=36
+            local label=new_element(id,"button")
+            label.content=text
+            label.styledown=false
+            local lo=add_layout(id)
+            lo.layer=47
+            lo.geometry=geo
+            lo.style=style
+            right=right-width-9
+        end
+        if user_opts.audio_badge then chip("audio_badge",ui22.language(mp.get_property_native("current-tracks/audio")),true) end
+        local v=mp.get_property_native("current-tracks/video")
+        if user_opts.resolution_badge and v and not v.image and not v.albumart then
+            chip("resolution_badge",ui22.resolution(mp.get_property_number("video-params/w"),mp.get_property_number("video-params/h")),false)
+        end
+        return right
+    end
+end
 
 local layouts = {}
 
@@ -2208,9 +2409,11 @@ layouts["default"] = function ()
 
     if user_opts.persistent_progress or state.persistent_progress_toggle then
         lo = add_layout("persistent_seekbar")
-        lo.geometry = {x = refX, y = refY, an = 5, w = osc_geo.w, h = user_opts.persistent_progress_height}
-        lo.style = osc_styles.seekbar_fg
-        lo.slider.gap = (seekbar_h - seekbar_bg_h) / 2.0
+        local _, sy = get_virt_scale_factor()
+        local bar_h = user_opts.persistent_progress_height * (sy > 0 and sy or 1)
+        lo.geometry = {x = refX, y = refY - bar_h/2, an = 5, w = osc_geo.w, h = bar_h}
+        lo.style = osc_styles.seekbar_fg .. "{\\blur0\\bord0}"
+        lo.slider.gap = 0
         lo.slider.tooltip_an = 0
     end
 
@@ -2230,7 +2433,11 @@ layouts["default"] = function ()
         - (audio_track and 0 or 100)
     )
 
-    local time_codes_width = get_time_codes_width()
+    local time_codes_width = get_time_codes_width()+20
+    -- Reserve the upper row for time whenever the transport group needs room.
+    local left_limit=audio_track and user_opts.volume_control and osc_geo.w>=user_opts.hide_volume_bar_trigger-outeroffset and 284 or 208
+    local transport=offset+(state.playlist_count>1 and 60 or 0)+(chapter_skip_buttons and 60 or 0)
+    if osc_geo.w < 2*(left_limit + time_codes_width + transport + 32) then narrow_win=true end
     local chapter_title_y, title_y
     if user_opts.chapter_above_title then
         title_y = user_opts.osc_height + title_offset
@@ -2241,10 +2448,12 @@ layouts["default"] = function ()
     end
 
     -- osc title
-    local title_w = (no_chapter or not chapter_index or user_opts.chapter_above_title) and (osc_geo.w - 60 - time_codes_width) or (osc_geo.w - 50)
-    state.title_max_w = title_w
-    if title_w < 0 then title_w = 0 end
-    elements["title"].visible = not no_title
+    local share_time=narrow_win and (state.duration or 0)>0 and (no_chapter or not chapter_index or user_opts.chapter_above_title)
+    local right=osc_geo.w-25-(share_time and time_codes_width+20 or 0)
+    if not no_title then right=ui22.badges(right,refY-title_y-title_h/2) end
+    local title_w=math.max(0,right-29)
+    state.title_max_w=title_w
+    elements["title"].visible = not no_title and title_w>25
     geo = {x = 25, y = refY - title_y, an = 1, w = title_w, h = user_opts.title_font_size}
     lo = add_layout("title")
     lo.geometry = geo
@@ -2266,6 +2475,7 @@ layouts["default"] = function ()
     end
 
     -- left side buttons
+    local side_step = osc_geo.w < 950 and 43 or 47
     local start_x = 37
     local function left_side_button(name, min_w, w, step)
         local vis = osc_param.playresx >= min_w
@@ -2274,7 +2484,7 @@ layouts["default"] = function ()
             lo = add_layout(name)
             lo.geometry = {x = start_x, y = refY - (user_opts.osc_height / 2), an = 5, w = w or 24, h = 24}
             lo.style = osc_styles.control_3
-            start_x = start_x + (step or 45)
+            start_x = start_x + (step or side_step)
         end
     end
 
@@ -2285,7 +2495,7 @@ layouts["default"] = function ()
     if audio_track and user_opts.volume_control then
         -- volume button
         left_side_button("vol_ctrl", 850)
-        start_x = start_x - 25 -- vol_ctrl uses a narrower step (+20 not +45)
+        start_x = start_x - (side_step - 20) -- vol_ctrl uses a narrower step (+20 not +45)
 
         -- volume bar
         local vol_vis = (osc_param.playresx >= user_opts.hide_volume_bar_trigger - outeroffset)
@@ -2362,7 +2572,7 @@ layouts["default"] = function ()
     end
 
     lo = add_layout("play_pause")
-    lo.geometry = {x = refX, y = refY - (user_opts.osc_height / 2), an = 5, w = 45, h = 28}
+    lo.geometry = {x = refX, y = refY - (user_opts.osc_height / 2), an = 5, w = 45, h = 30}
     lo.style = osc_styles.control_1
 
     if user_opts.jump_buttons then
@@ -2394,7 +2604,7 @@ layouts["default"] = function ()
             lo = add_layout(name)
             lo.geometry = {x = end_x, y = refY - (user_opts.osc_height / 2), an = 5, w = (w or 24), h = 24}
             lo.style = style or osc_styles.control_3
-            end_x = end_x - 45
+            end_x = end_x - side_step
         end
     end
 
@@ -2486,9 +2696,11 @@ layouts["compact"] = function ()
 
     if user_opts.persistent_progress or state.persistent_progress_toggle then
         lo = add_layout("persistent_seekbar")
-        lo.geometry = {x = refX, y = refY, an = 5, w = osc_geo.w, h = user_opts.persistent_progress_height}
-        lo.style = osc_styles.seekbar_fg
-        lo.slider.gap = (seekbar_h - seekbar_bg_h) / 2.0
+        local _, sy = get_virt_scale_factor()
+        local bar_h = user_opts.persistent_progress_height * (sy > 0 and sy or 1)
+        lo.geometry = {x = refX, y = refY - bar_h/2, an = 5, w = osc_geo.w, h = bar_h}
+        lo.style = osc_styles.seekbar_fg .. "{\\blur0\\bord0}"
+        lo.slider.gap = 0
         lo.slider.tooltip_an = 0
     end
 
@@ -2695,9 +2907,11 @@ layouts["mini"] = function ()
 
     if user_opts.persistent_progress or state.persistent_progress_toggle then
         lo = add_layout("persistent_seekbar")
-        lo.geometry = {x = refX, y = refY, an = 5, w = osc_geo.w, h = user_opts.persistent_progress_height}
-        lo.style = osc_styles.seekbar_fg
-        lo.slider.gap = (seekbar_h - seekbar_bg_h) / 2.0
+        local _, sy = get_virt_scale_factor()
+        local bar_h = user_opts.persistent_progress_height * (sy > 0 and sy or 1)
+        lo.geometry = {x = refX, y = refY - bar_h/2, an = 5, w = osc_geo.w, h = bar_h}
+        lo.style = osc_styles.seekbar_fg .. "{\\blur0\\bord0}"
+        lo.slider.gap = 0
         lo.slider.tooltip_an = 0
     end
 
@@ -2870,9 +3084,11 @@ layouts["seekbar"] = function ()
 
     if user_opts.persistent_progress or state.persistent_progress_toggle then
         lo = add_layout("persistent_seekbar")
-        lo.geometry = {x = refX, y = refY, an = 5, w = osc_geo.w, h = user_opts.persistent_progress_height}
-        lo.style = osc_styles.seekbar_fg
-        lo.slider.gap = (seekbar_h - seekbar_bg_h) / 2.0
+        local _, sy = get_virt_scale_factor()
+        local bar_h = user_opts.persistent_progress_height * (sy > 0 and sy or 1)
+        lo.geometry = {x = refX, y = refY - bar_h/2, an = 5, w = osc_geo.w, h = bar_h}
+        lo.style = osc_styles.seekbar_fg .. "{\\blur0\\bord0}"
+        lo.slider.gap = 0
         lo.slider.tooltip_an = 0
     end
 
@@ -3084,6 +3300,14 @@ local function osc_init()
     else
         osc_param.unscaled_y = display_h
     end
+    if user_opts.adaptive_controls and display_h > 0 and state.osd_dimensions.w > 0 then
+        -- Scale controls smoothly, with space for compact portrait transport keys.
+        local width = state.osd_dimensions.w
+        local factor = math.min(1.05, math.max(0.62, width / 1350))
+        if width < display_h then factor = math.min(factor, width / 510) end
+        osc_param.unscaled_y = display_h
+        scale = scale * math.max(0.4, factor)
+    end
     osc_param.playresy = osc_param.unscaled_y / scale
     if display_aspect > 0 then
         osc_param.display_aspect = display_aspect
@@ -3107,9 +3331,10 @@ local function osc_init()
     local have_ch = #state.chapter_list > 0
     local loop = mp.get_property("loop-playlist", "no")
 
-    local function make_escaped_title(source)
+    local function make_escaped_title(source,clean)
         local title = mp.command_native({"expand-text", source})
         title = title:gsub("\n", " ")
+        if clean and user_opts.clean_title and not state.is_url then title=ui22.clean(title) end
         return title ~= "" and mp.command_native({"escape-ass", title}) or "mpv"
     end
 
@@ -3121,7 +3346,7 @@ local function osc_init()
     ne.hover_color = user_opts.windowcontrols_close_hover
     ne.hover_radius = 0
     ne.hover_pad = 0
-    ne.content = icons.window.close
+    ne.content = "{\\p4}m 0 6 l 6 0 32 26 58 0 64 6 38 32 64 58 58 64 32 38 6 64 0 58 26 32{\\p0}"
     ne.eventresponder["mbtn_left_up"] = function () mp.commandv("quit") end
 
     -- Minimize: 🗕
@@ -3129,7 +3354,7 @@ local function osc_init()
     ne.hover_color = user_opts.windowcontrols_min_hover
     ne.hover_radius = 0
     ne.hover_pad = 0
-    ne.content = icons.window.minimize
+    ne.content = "{\\p4}m 0 6 l 6 0 40 34 74 0 80 6 40 46{\\p0}"
     ne.eventresponder["mbtn_left_up"] = function () mp.commandv("cycle", "window-minimized") end
 
     -- Maximize: 🗖 /🗗
@@ -3137,12 +3362,18 @@ local function osc_init()
     ne.hover_color = user_opts.windowcontrols_max_hover
     ne.hover_radius = 0
     ne.hover_pad = 0
-    ne.content = (state.window_maximized or state.fullscreen) and icons.window.unmaximize or icons.window.maximize
+    ne.content = "{\\p4}m 0 40 l 40 0 80 40 74 46 40 12 6 46{\\p0}"
     ne.eventresponder["mbtn_left_up"] = function () mp.commandv("cycle", (state.fullscreen and "fullscreen" or "window-maximized")) end
 
     local function truncate_title(title, max_w, style)
         if not max_w or max_w <= 0 or estimate_text_width(title, style) <= max_w then return title end
-        local ell_w = estimate_text_width("…", style)
+        local suffix = "…"
+        local year = title:match(" (%(%d%d%d%d%))$")
+        if year and style == osc_styles.title and max_w >= 200 then
+            suffix = suffix.." "..year
+            title = title:sub(1,-#year-2)
+        end
+        local ell_w = estimate_text_width(suffix, style)
         -- map each UTF-8 character to its last byte offset (avoids slicing mid-char)
         local char_ends, pos = {}, 1
         while pos <= #title do
@@ -3161,7 +3392,7 @@ local function osc_init()
                 high = mid - 1
             end
         end
-        return title:sub(1, fit > 0 and char_ends[fit] or 0) .. "…"
+        return title:sub(1, fit > 0 and char_ends[fit] or 0) .. suffix
     end
 
     -- Window Title
@@ -3174,7 +3405,7 @@ local function osc_init()
     -- OSC title
     ne = new_element("title", "button")
     ne.content = function ()
-        local t = make_escaped_title(user_opts.title)
+        local t = make_escaped_title(user_opts.title,true)
         return user_opts.truncate_title and truncate_title(t, state.title_max_w, osc_styles.title) or t
     end
     bind_buttons("title")
@@ -3659,7 +3890,7 @@ end
 local function hide_osc()
     -- clear any pending thumbnail before hiding
     if thumbfast.width ~= 0 and thumbfast.height ~= 0 then
-        mp.commandv("script-message-to", "thumbfast", "clear")
+        preview.send("clear")
     end
     -- clear input area immediately so clicks pass through while the bar is
     -- hidden, rather than waiting for the next render tick to do it
@@ -3731,6 +3962,7 @@ end
 local click_keys = {
     "mbtn_left_up", "mbtn_left_down", "mbtn_left_press",
     "mbtn_right_up", "mbtn_right_down", "mbtn_right_press",
+    "wheel_up_press", "wheel_down_press",
 }
 local function has_click_action(e)
     if not e.eventresponder then return false end
@@ -3740,21 +3972,9 @@ local function has_click_action(e)
     return false
 end
 
-local function has_wheel_action(e)
-    if not e.eventresponder then return false end
-    return e.eventresponder["wheel_up_press"] ~= nil or e.eventresponder["wheel_down_press"] ~= nil
-end
-
-local function has_mid_action(e)
-    if not e.eventresponder then return false end
-    return e.eventresponder["shift+mbtn_left_down"] ~= nil
-end
-
 local function refresh_input_area()
     if not state.osc_visible then
         set_virt_mouse_area(0, 0, 0, 0, "input")
-        set_virt_mouse_area(0, 0, 0, 0, "input_wheel")
-        set_virt_mouse_area(0, 0, 0, 0, "input_mid")
         return
     end
 
@@ -3762,40 +3982,30 @@ local function refresh_input_area()
     if state.active_element and elements[state.active_element] then
         local e = elements[state.active_element]
         set_virt_mouse_area(e.hitbox.x1, e.hitbox.y1, e.hitbox.x2, e.hitbox.y2, "input")
-        set_virt_mouse_area(e.hitbox.x1, e.hitbox.y1, e.hitbox.x2, e.hitbox.y2, "input_wheel")
-        set_virt_mouse_area(e.hitbox.x1, e.hitbox.y1, e.hitbox.x2, e.hitbox.y2, "input_mid")
         return
     end
 
     -- bail early if the cursor isn't inside the bottom bar zone at all
     if not mouse_in_area("input") then
         set_virt_mouse_area(0, 0, 0, 0, "input")
-        set_virt_mouse_area(0, 0, 0, 0, "input_wheel")
-        set_virt_mouse_area(0, 0, 0, 0, "input_mid")
         return
     end
 
-    -- find the topmost element under the cursor for each input type in one pass;
+    -- find the topmost element with direct click handlers under the cursor;
     -- layer order matches process_event's dispatch priority
-    local hovered_click, hovered_wheel, hovered_mid = nil, nil, nil
+    local hovered = nil
     for n = 1, #elements do
         local e = elements[n]
-        if e.hitbox and mouse_hit(e) then
-            if has_click_action(e) then hovered_click = e end
-            if has_wheel_action(e) then hovered_wheel = e end
-            if has_mid_action(e)   then hovered_mid   = e end
+        if e.hitbox and has_click_action(e) and mouse_hit(e) then
+            hovered = e
         end
     end
 
-    set_virt_mouse_area(
-        hovered_click and hovered_click.hitbox.x1 or 0, hovered_click and hovered_click.hitbox.y1 or 0,
-        hovered_click and hovered_click.hitbox.x2 or 0, hovered_click and hovered_click.hitbox.y2 or 0, "input")
-    set_virt_mouse_area(
-        hovered_wheel and hovered_wheel.hitbox.x1 or 0, hovered_wheel and hovered_wheel.hitbox.y1 or 0,
-        hovered_wheel and hovered_wheel.hitbox.x2 or 0, hovered_wheel and hovered_wheel.hitbox.y2 or 0, "input_wheel")
-    set_virt_mouse_area(
-        hovered_mid and hovered_mid.hitbox.x1 or 0, hovered_mid and hovered_mid.hitbox.y1 or 0,
-        hovered_mid and hovered_mid.hitbox.x2 or 0, hovered_mid and hovered_mid.hitbox.y2 or 0, "input_mid")
+    if hovered then
+        set_virt_mouse_area(hovered.hitbox.x1, hovered.hitbox.y1, hovered.hitbox.x2, hovered.hitbox.y2, "input")
+    else
+        set_virt_mouse_area(0, 0, 0, 0, "input")
+    end
 end
 
 local function process_event(source, what)
@@ -4168,6 +4378,10 @@ mp.register_event("start-file", function()
     request_init()
 end)
 mp.observe_property("track-list", "native", update_tracklist)
+mp.observe_property("current-tracks/audio", "native", request_init)
+mp.observe_property("current-tracks/video/id", "number", request_init)
+mp.observe_property("video-params/w", "number", request_init)
+mp.observe_property("video-params/h", "number", request_init)
 observe_cached("playlist-count", request_init)
 observe_cached("playlist-pos-1", request_init)
 observe_cached("chapter-list", function ()
@@ -4209,7 +4423,7 @@ mp.observe_property("user-data/mpv/console/open", "bool", function(_, val)
     if val and user_opts.visibility == "auto" and not user_opts.showonselect and not state.keeponpause_active then
         -- clear pending thumbnail
         if thumbfast.width ~= 0 and thumbfast.height ~= 0 then
-            mp.commandv("script-message-to", "thumbfast", "clear")
+            preview.send("clear")
         end
         osc_visible(false)
         wc_visible(false)
@@ -4260,23 +4474,16 @@ mp.set_key_bindings({
                             function() process_event("mbtn_right", "down")  end},
     {"shift+mbtn_right",    function() process_event("shift+mbtn_right", "up") end,
                             function() process_event("shift+mbtn_right", "down")  end},
+    -- alias to shift_mbtn_left for single-handed mouse use
+    {"mbtn_mid",            function() process_event("shift+mbtn_left", "up") end,
+                            function() process_event("shift+mbtn_left", "down")  end},
+    {"wheel_up",            function() process_event("wheel_up", "press") end},
+    {"wheel_down",          function() process_event("wheel_down", "press") end},
     {"mbtn_left_dbl",       "ignore"},
     {"shift+mbtn_left_dbl", "ignore"},
     {"mbtn_right_dbl",      "ignore"},
 }, "input", "force")
 mp.enable_key_bindings("input")
-
-mp.set_key_bindings({
-    {"wheel_up",   function() process_event("wheel_up", "press") end},
-    {"wheel_down", function() process_event("wheel_down", "press") end},
-}, "input_wheel", "force")
-mp.enable_key_bindings("input_wheel")
-
-mp.set_key_bindings({
-    {"mbtn_mid", function() process_event("shift+mbtn_left", "up") end,
-                 function() process_event("shift+mbtn_left", "down")  end},
-}, "input_mid", "force")
-mp.enable_key_bindings("input_mid")
 
 mp.set_key_bindings({
     {"mbtn_left",           function() process_event("mbtn_left", "up") end,
@@ -4426,7 +4633,7 @@ mp.register_script_message("thumbfast-info", function(json)
     if type(data) ~= "table" or not data.width or not data.height then
         msg.error("thumbfast-info: received json didn't produce a table with thumbnail information")
     else
-        thumbfast = data
+        preview.external(data)
     end
 end)
 
@@ -4532,7 +4739,5 @@ set_tick_delay()
 visibility_mode(user_opts.visibility, true)
 
 set_virt_mouse_area(0, 0, 0, 0, "input")
-set_virt_mouse_area(0, 0, 0, 0, "input_wheel")
-set_virt_mouse_area(0, 0, 0, 0, "input_mid")
 set_virt_mouse_area(0, 0, 0, 0, "window-controls")
 set_virt_mouse_area(0, 0, 0, 0, "window-controls-title")
