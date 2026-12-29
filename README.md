@@ -1,5 +1,3 @@
-<img width="937" height="545" alt="mpv" src="https://github.com/user-attachments/assets/cf026f11-15e0-44b5-a454-886f27b55f1b" />
-
 ModernZ-KDE · v2.2
 A floating controller for mpv on Linux, designed for KDE Plasma.
 
