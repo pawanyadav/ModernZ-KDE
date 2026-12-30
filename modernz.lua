@@ -201,7 +201,8 @@ local user_opts = {
     automatickeyframelimit = 600,          -- videos longer than this (in seconds) will have keyframes on the seekbar
 
     persistent_progress = false,           -- always show a small progress line at the bottom of the screen
-    persistent_progress_height = 17,       -- height of the persistent progress bar
+    persistent_progress_color = "#397D89",
+    persistent_progress_height = 1,       -- height of the persistent progress bar
     persistent_buffer = false,             -- show cached buffer status in the persistent progress line
 
     -- Miscellaneous settings
@@ -669,6 +670,7 @@ local function set_osc_styles()
         title = "{\\bord1\\1c&H" .. osc_color_convert(user_opts.title_color) .. "&\\3c&H0&\\fs".. user_opts.title_font_size .."\\q2\\fn" .. user_opts.font .. "}",
         chapter_title = "{\\bord1\\1c&H" .. osc_color_convert(user_opts.chapter_title_color) .. "&\\3c&H0&\\fs" .. user_opts.chapter_title_font_size .. "\\q2\\fn" .. user_opts.font .. "}",
         seekbar_bg = "{\\1c&H" .. osc_color_convert(user_opts.seekbarbg_color) .. "&}",
+        persistent_fg = "{\\blur0\\bord0\\1c&H" .. osc_color_convert(user_opts.persistent_progress_color) .. "&}",
         seekbar_fg = "{\\blur1\\bord1\\1c&H" .. osc_color_convert(user_opts.seekbarfg_color) .. "&}",
         thumbnail = "{\\bord" .. user_opts.thumbnail_box_outline_size .. "\\1c&H" .. osc_color_convert(user_opts.thumbnail_box_color) .. "&\\3c&H" .. osc_color_convert(user_opts.thumbnail_box_outline) .. "&}",
         time = "{\\bord1\\1c&H" .. osc_color_convert(user_opts.time_color) .. "&\\3c&H0&\\fs" .. user_opts.time_font_size .. "\\fn" .. user_opts.font .. "}",
@@ -2412,7 +2414,7 @@ layouts["default"] = function ()
         local _, sy = get_virt_scale_factor()
         local bar_h = user_opts.persistent_progress_height * (sy > 0 and sy or 1)
         lo.geometry = {x = refX, y = refY - bar_h/2, an = 5, w = osc_geo.w, h = bar_h}
-        lo.style = osc_styles.seekbar_fg .. "{\\blur0\\bord0}"
+        lo.style = osc_styles.persistent_fg
         lo.slider.gap = 0
         lo.slider.tooltip_an = 0
     end
@@ -2699,7 +2701,7 @@ layouts["compact"] = function ()
         local _, sy = get_virt_scale_factor()
         local bar_h = user_opts.persistent_progress_height * (sy > 0 and sy or 1)
         lo.geometry = {x = refX, y = refY - bar_h/2, an = 5, w = osc_geo.w, h = bar_h}
-        lo.style = osc_styles.seekbar_fg .. "{\\blur0\\bord0}"
+        lo.style = osc_styles.persistent_fg
         lo.slider.gap = 0
         lo.slider.tooltip_an = 0
     end
@@ -2910,7 +2912,7 @@ layouts["mini"] = function ()
         local _, sy = get_virt_scale_factor()
         local bar_h = user_opts.persistent_progress_height * (sy > 0 and sy or 1)
         lo.geometry = {x = refX, y = refY - bar_h/2, an = 5, w = osc_geo.w, h = bar_h}
-        lo.style = osc_styles.seekbar_fg .. "{\\blur0\\bord0}"
+        lo.style = osc_styles.persistent_fg
         lo.slider.gap = 0
         lo.slider.tooltip_an = 0
     end
@@ -3087,7 +3089,7 @@ layouts["seekbar"] = function ()
         local _, sy = get_virt_scale_factor()
         local bar_h = user_opts.persistent_progress_height * (sy > 0 and sy or 1)
         lo.geometry = {x = refX, y = refY - bar_h/2, an = 5, w = osc_geo.w, h = bar_h}
-        lo.style = osc_styles.seekbar_fg .. "{\\blur0\\bord0}"
+        lo.style = osc_styles.persistent_fg
         lo.slider.gap = 0
         lo.slider.tooltip_an = 0
     end
