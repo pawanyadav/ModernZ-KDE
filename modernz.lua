@@ -1,4 +1,4 @@
--- KDE Edition V1.2 | local modifications for mpv on Linux
+-- KDE Edition V1.3 | local modifications for mpv on Linux
 -- ModernZ v0.3.3 (https://github.com/Samillion/ModernZ)
 --
 -- This script is a derivative of the original mpv-osc-modern by maoiscat
@@ -248,10 +248,10 @@ local user_opts = {
     -- volume mouse actions
     vol_ctrl_mbtn_left_command = "no-osd cycle mute",
     vol_ctrl_mbtn_right_command = "script-binding select/select-audio-device",
-    vol_ctrl_wheel_down_command = "osd-msg add volume -5",
-    vol_ctrl_wheel_up_command = "osd-msg add volume 5",
-    volumebar_wheel_down_command = "osd-msg add volume -5",
-    volumebar_wheel_up_command = "osd-msg add volume 5",
+    vol_ctrl_wheel_down_command = "no-osd add volume -5",
+    vol_ctrl_wheel_up_command = "no-osd add volume 5",
+    volumebar_wheel_down_command = "no-osd add volume -5",
+    volumebar_wheel_up_command = "no-osd add volume 5",
 
     -- audio button mouse actions
     audio_track_mbtn_left_command = "script-binding select/select-aid",
@@ -308,10 +308,10 @@ local user_opts = {
     file_loop_mbtn_right_command = "osd-msg cycle-values loop-playlist inf no",
 
     -- speed button mouse actions
-    speed_mbtn_left_command = "osd-msg add speed 1",
-    speed_mbtn_right_command = "osd-msg set speed 1",
-    speed_wheel_down_command = "osd-msg add speed -0.25",
-    speed_wheel_up_command = "osd-msg add speed 0.25",
+    speed_mbtn_left_command = "no-osd add speed 1",
+    speed_mbtn_right_command = "no-osd set speed 1",
+    speed_wheel_down_command = "no-osd add speed -0.25",
+    speed_wheel_up_command = "no-osd add speed 0.25",
 }
 
 local osc_param = {                  -- calculated by osc_init()
@@ -3598,7 +3598,7 @@ local function osc_init()
         local pos = get_slider_value(element)
         local setvol = set_volume(pos)
         if element.state.lastseek == nil or element.state.lastseek ~= setvol then
-                mp.commandv("set", "volume", setvol)
+                mp.commandv("no-osd", "set", "volume", setvol)
                 element.state.lastseek = setvol
         end
     end
@@ -3608,7 +3608,7 @@ local function osc_init()
         if user_opts.volumebar_unmute_on_click then
             mp.set_property_bool("mute", false)
         end
-        mp.commandv("set", "volume", set_volume(pos))
+        mp.commandv("no-osd", "set", "volume", set_volume(pos))
     end
     ne.eventresponder["mbtn_left_up"] = function (element)
         element.state.mbtnleft = false
@@ -4891,23 +4891,46 @@ set_virt_mouse_area(0, 0, 0, 0, "window-controls-title")
     mp.add_key_binding("Ctrl+i","media-info",toggle)
     mp.register_script_message("plasma-info",toggle)
     mp.observe_property("osd-dimensions","native",describe)
+    -- Keep mpv's actual steps, modifiers and repeat semantics. Silence the
+    -- feedback at the source, before the property observer runs.
+    local function quiet_controls()
+        local keys={}
+        for _,b in ipairs(mp.get_property_native("input-bindings") or {}) do
+            if b.key and b.cmd and (b.section or "default")=="default"
+                and (not b.owner or b.owner=="") and (b.priority or 0)>=0 then
+                local old=keys[b.key]
+                if not old or (b.priority or 0)>=(old.priority or 0) then keys[b.key]=b end
+            end
+        end
+        for key,b in pairs(keys) do
+            local cmd=b.cmd:gsub("^osd%-[%w%-]+%s+","")
+            local action,prop=cmd:match("^([%w%-]+)%s+([%w%-]+)")
+            if (action=="add" or action=="set" or action=="multiply" or action=="cycle-values")
+                and (prop=="volume" or prop=="brightness" or prop=="speed")
+                and not cmd:find("[;\n]") then
+                mp.commandv("keybind",key,"no-osd "..cmd)
+            end
+        end
+    end
+    quiet_controls()
     local label,value,ratio
     local function animate()
         local age=mp.get_time()-started
-        if age>=1.12 then toast:remove(); frame=nil; return end
-        local f=math.min(1,age/0.105,(1.12-age)/0.22)
-        local alpha=math.floor(255*(1-f)+0.5)
-        local W,H,box,text,submit=canvas(toast,248,160)
+        if age>=1.08 then toast:remove(); frame=nil; return end
+        local alpha=math.floor(255*math.max(0,(age-0.87)/0.21)+0.5)
+        local W,H,box,text,submit=canvas(toast,192,116)
         if W then
-            local x,y=math.floor((W-220)/2),math.floor(H*0.18-6*(1-f))
-            box(x,y,220,55,13,"211913",math.min(255,alpha+18))
-            text(x+16,y+21,16,4,white,alpha,label)
-            text(x+204,y+21,17,6,cyan,alpha,value,true)
-            box(x+16,y+39,188,4,2,"504439",alpha)
-            box(x+16,y+39,188*math.max(0,math.min(1,ratio)),4,2,cyan,alpha)
+            local x,y=12,12
+            local width=label=="Brightness" and 182 or 158
+            box(x,y,width,43,10,"211813",math.min(255,alpha+17))
+            text(x+13,y+16,16,4,white,alpha,label)
+            text(x+width-13,y+16,17,6,cyan,alpha,value,true)
+            local length=width-26
+            box(x+13,y+31,length,3,1.5,"51473B",alpha)
+            box(x+13,y+31,length*math.max(0,math.min(1,ratio)),3,1.5,cyan,alpha)
             submit()
         end
-        frame=mp.add_timeout(age>=0.105 and age<0.89 and (0.90-age) or 1/30,animate)
+        frame=mp.add_timeout(age<0.87 and (0.87-age) or 1/30,animate)
     end
     local previous={}
     local function changed(name,n)
@@ -4922,15 +4945,13 @@ set_virt_mouse_area(0, 0, 0, 0, "window-controls-title")
             label,value,ratio="Speed",fmt("%.2f×",n),n/2
         end
         if frame then frame:kill() end
-        local current=mp.get_time()
-        started=(started and current-started<0.9) and math.max(started,current-0.12) or current
-        mp.osd_message("",0)
+        started=mp.get_time()
         animate()
     end
     for _,prop in ipairs({"volume","brightness","speed"}) do
         mp.observe_property(prop,"number",changed)
     end
-    mp.register_event("file-loaded",function() ready=true end)
+    mp.register_event("file-loaded",function() quiet_controls(); ready=true end)
     mp.register_event("end-file",function()
         ready=false
         close()

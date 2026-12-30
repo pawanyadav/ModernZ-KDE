@@ -1,4 +1,4 @@
-<h1 align="center">ModernZ-KDE · V1.2</h1>
+<h1 align="center">ModernZ-KDE · V1.3</h1>
 <p align="center"><strong>A compact on-screen controller for mpv on KDE Plasma</strong></p>
 <p align="center">
   <a href="#installation">Installation</a> ·
@@ -73,6 +73,16 @@ bash setup.sh</code></pre>
 <h2>Plasma controls</h2>
 <p>Move the pointer near the bottom to expand the 1 px line to 3 px. Pause to brighten it. In fullscreen the line fades after 1.5 seconds of inactivity during playback. Set <code>cinema_mode=no</code> to keep it visible, or <code>smart_line=no</code> to use the classic line. The translucent gradient uses soft edges without blurring video frames.</p>
 <p>With the full preset, press <kbd>Ctrl+i</kbd> or click the info button to toggle media details. Press <kbd>i</kbd> for mpv statistics. Volume, brightness and speed changes show a compact notification. Playback always starts from the beginning.</p>
+## What's new in V1.3
+
+- Moved volume, speed and brightness notifications to the upper-left corner.
+- Replaced the large centre overlay with a compact dark panel and a thin cyan meter.
+- Silenced mpv's duplicate notifications for standard volume, speed and brightness shortcuts.
+- Repeated adjustments update one panel in place. It fades out after you stop.
+- Kept other mpv messages and playback settings unchanged. Resume stays off.
+
+The notification appears 12 logical pixels from the top and left edges. If you use a custom multi-command shortcut or an external controller, use the <code>no-osd</code> prefix for volume, brightness and speed commands.
+
 <h2 id="settings">Settings</h2>
 <p>Edit the installed <code>script-opts/modernz.conf</code> and restart mpv. The default look uses Fluent icons, Noto Sans and a cyan seekbar.</p>
 <pre><code>layout=default
