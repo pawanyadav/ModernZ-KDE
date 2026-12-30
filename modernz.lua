@@ -1,4 +1,4 @@
--- KDE Edition V1.1 | local modifications for mpv on Linux
+-- KDE Edition V1.2 | local modifications for mpv on Linux
 -- ModernZ v0.3.3 (https://github.com/Samillion/ModernZ)
 --
 -- This script is a derivative of the original mpv-osc-modern by maoiscat
@@ -136,31 +136,31 @@ local user_opts = {
     zoom_out_min = -1,                     -- minimum zoom out value
 
     -- Colors and style
-    osc_color = "#000000",                 -- accent color of the OSC and title bar
+    osc_color = "#09181F",                 -- accent color of the OSC and title bar
     window_title_color = "#FFFFFF",        -- color of the title in borderless/fullscreen mode
-    window_controls_color = "#FFFFFF",     -- color of the window controls (close, minimize, maximize) in borderless/fullscreen mode
+    window_controls_color = "#E6E9EB",     -- color of the window controls (close, minimize, maximize) in borderless/fullscreen mode
     windowcontrols_close_hover = "#F45C5B", -- color of close window control on hover
     windowcontrols_max_hover = "#F8BC3A",  -- color of maximize window controls on hover
     windowcontrols_min_hover = "#43CB44",  -- color of minimize window controls on hover
     title_color = "#FFFFFF",               -- color of the title
     cache_info_color = "#FFFFFF",          -- color of the cache information
     seekbar_cache_color = "#B1B1B1",       -- color of the cache ranges on the seekbar
-    seekbarfg_color = "#FF8232",           -- color of the seekbar progress
+    seekbarfg_color = "#4697A5",           -- color of the seekbar progress
     seekbarbg_color = "#999999",           -- color of the remaining seekbar
-    seek_handle_color = "#C96508",         -- color of the seekbar handle
-    seek_handle_border_color = "#FF8232",  -- inner border color drawn inside the seekbar handle (set to "disable" to disable)
+    seek_handle_color = "#65C6D4",         -- color of the seekbar handle
+    seek_handle_border_color = "#65C6D4",  -- inner border color drawn inside the seekbar handle (set to "disable" to disable)
     volumebar_match_seek_color = false,    -- match volume bar color with seekbar color (ignores side_buttons_color)
     time_color = "#FFFFFF",                -- color of the timestamps (below seekbar)
     chapter_title_color = "#FFFFFF",       -- color of the chapter title
-    side_buttons_color = "#FFFFFF",        -- color of the side buttons (audio, subtitles, playlist, etc.)
-    middle_buttons_color = "#FFFFFF",      -- color of the middle buttons (skip, jump, chapter, etc.)
-    playpause_color = "#FFFFFF",           -- color of the play/pause button
-    held_element_color = "#999999",        -- color of the element when held down (pressed)
-    hover_effect_color = "#FF8232",        -- color of a hovered button when hover_effect includes "color"
+    side_buttons_color = "#E6E9EB",        -- color of the side buttons (audio, subtitles, playlist, etc.)
+    middle_buttons_color = "#E6E9EB",      -- color of the middle buttons (skip, jump, chapter, etc.)
+    playpause_color = "#E6E9EB",           -- color of the play/pause button
+    held_element_color = "#65C6D4",        -- color of the element when held down (pressed)
+    hover_effect_color = "#57B5C5",        -- color of a hovered button when hover_effect includes "color"
     thumbnail_box_color = "#111111",       -- color of the background for thumbnail box
     thumbnail_box_outline = "#404040",     -- color of the border outline for thumbnail box
-    nibble_color = "#FF8232",              -- color of chapter nibbles on the seekbar
-    nibble_current_color = "#FFFFFF",      -- color of the current chapter nibble on the seekbar
+    nibble_color = "#4697A5",              -- color of chapter nibbles on the seekbar
+    nibble_current_color = "#65C6D4",      -- color of the current chapter nibble on the seekbar
     ab_loop_color = "#2596be",             -- color of the A/B loop range on the seekbar
 
     osc_fade_strength = 100,               -- strength of the OSC background fade (0 to disable)
@@ -200,6 +200,8 @@ local user_opts = {
     automatickeyframemode = true,          -- automatically set keyframes for the seekbar based on video length
     automatickeyframelimit = 600,          -- videos longer than this (in seconds) will have keyframes on the seekbar
 
+    smart_line = true,
+    cinema_mode = true,
     persistent_progress = false,           -- always show a small progress line at the bottom of the screen
     persistent_progress_color = "#397D89",
     persistent_progress_height = 1,       -- height of the persistent progress bar
@@ -423,7 +425,7 @@ local language = {
         unshuffle = "Shuffle playlist off",
         speed_control = "Playback speed",
         screenshot = "Screenshot",
-        stats_info = "Statistics",
+        stats_info = "Media information",
         cache = "Cache",
         buffering = "Buffering",
         zoom_in = "Zoom in",
@@ -1960,9 +1962,54 @@ local function render_elements(master_ass, osc_vis, wc_vis)
     for n = 1, #elements do render_element(n) end
 end
 
+function state.wake_line()
+    state.line_motion = mp.get_time()
+    if not state.line_timer then
+        state.line_timer = mp.add_timeout(1.51, request_tick)
+    else
+        state.line_timer:kill()
+        state.line_timer:resume()
+    end
+end
+
 local function render_persistent_progress(master_ass)
     local element = state.persistent_seekbar_element
     if not element or not element.layout then return end
+    -- Draw in physical pixels. The normal seek bar remains independently clickable.
+    if user_opts.smart_line and not user_opts.persistent_buffer then
+        local pos = element.slider.posF()
+        local _, sy = get_virt_scale_factor()
+        if not pos or pos <= 0 or sy <= 0 then return end
+        local now = mp.get_time()
+        local _, my = get_virt_mouse_pos()
+        local near = my >= osc_param.playresy - 78 * sy and my >= 0
+        local active = near and state.osc_visible
+        local goal = active and 1 or 0
+        if state.line_goal ~= goal then
+            state.line_start, state.line_from, state.line_goal = now, state.line_mix or 0, goal
+        end
+        local t = math.min(1, (now-state.line_start)/0.20)
+        state.line_mix = state.line_from + (goal-state.line_from)*t*t*(3-2*t)
+        if t < 1 then request_tick() end
+        local opacity = 1
+        if state.fullscreen and user_opts.cinema_mode and not state.pause then
+            local age = now - (state.line_motion or -10)
+            opacity = math.max(0, math.min(1, (1.85-age)/0.35))
+            if age >= 1.5 and age < 1.85 then request_tick() end
+        end
+        if opacity <= 0 then return end
+        local h = sy * (user_opts.persistent_progress_height + 2*state.line_mix)
+        local color = state.pause and "#65C6D4" or user_opts.persistent_progress_color
+        master_ass:new_event()
+        master_ass:append(string.format("{\\rDefault\\bord0\\shad0\\blur0\\1c&H%s&\\alpha&H%02X&}",
+            osc_color_convert(color), math.floor(255*(1-opacity)+0.5)))
+        master_ass:an(7)
+        master_ass:pos(0,osc_param.playresy-h)
+        master_ass:draw_start()
+        master_ass:rect_cw(0,0,osc_param.playresx*math.min(pos,100)/100,h)
+        master_ass:draw_stop()
+        return
+    end
     local style_ass = assdraw.ass_new()
     style_ass:merge(element.style_ass)
     if state.animation or not state.osc_visible then
@@ -4053,6 +4100,10 @@ local function process_event(source, what)
         state.mouse_down_counter = 0
     elseif source == "mouse_move" then
         state.mouse_in_window = true
+        if user_opts.cinema_mode and state.fullscreen then
+            state.wake_line()
+            request_tick()
+        end
 
         local mouseX, mouseY = get_virt_mouse_pos()
         if user_opts.minmousemove == 0 or
@@ -4159,14 +4210,10 @@ local function render()
         if state[anistart_key] == nil then state[anistart_key] = now end
         local fadelen = user_opts.fadeduration / 1000
         if now < state[anistart_key] + fadelen then
-            if anitype == "in" then
-                set_visible(true)
-                state[animation_key] = scale_value(state[anistart_key],
-                    state[anistart_key] + fadelen, 255, 0, now)
-            elseif anitype == "out" then
-                state[animation_key] = scale_value(state[anistart_key],
-                    state[anistart_key] + fadelen, 0, 255, now)
-            end
+            local u = (now - state[anistart_key]) / fadelen
+            local eased = math.floor(255 * u*u*(3-2*u) + 0.5)
+            if anitype == "in" then set_visible(true) end
+            state[animation_key] = anitype == "in" and 255-eased or eased
         else
             if anitype == "out" then set_visible(false) end
             kill_animation(anitype_key, anistart_key, animation_key)
@@ -4226,7 +4273,7 @@ local function render()
         if timeout <= 0 and get_touchtimeout() <= 0 then
             -- a hold in the bottom bar should not prevent the top bar from hiding, and vice versa.
             local element_blocks_hide = state.active_element ~= nil and mouse_in_area(input_areas)
-            if not element_blocks_hide and (not user_opts.keep_with_cursor or not mouse_in_area(input_areas)) then
+            if not element_blocks_hide and (not user_opts.keep_with_cursor or (state.fullscreen and user_opts.cinema_mode and not state.pause) or not mouse_in_area(input_areas)) then
                 hide_fn()
             end
         else
@@ -4414,6 +4461,7 @@ mp.observe_property("seeking", "native", function(_, seeking)
     end
 end)
 observe_cached("fullscreen", function ()
+    if state.fullscreen and user_opts.cinema_mode then state.wake_line() end
     state.marginsREQ = true
     request_init_resize()
 end)
@@ -4580,6 +4628,7 @@ end
 
 mp.observe_property("pause", "bool", function(_, enabled)
     state.pause = (enabled == true)
+    if not state.pause and state.fullscreen and user_opts.cinema_mode then state.wake_line() end
     request_tick()
     if user_opts.showonpause and user_opts.visibility ~= "never" then
         state.enabled = enabled
@@ -4743,3 +4792,149 @@ visibility_mode(user_opts.visibility, true)
 set_virt_mouse_area(0, 0, 0, 0, "input")
 set_virt_mouse_area(0, 0, 0, 0, "window-controls")
 set_virt_mouse_area(0, 0, 0, 0, "window-controls-title")
+
+-- Plasma overlays. Timers run only while an overlay needs a refresh.
+;(function()
+    local fmt = string.format
+    local panel = mp.create_osd_overlay("ass-events")
+    local toast = mp.create_osd_overlay("ass-events")
+    local open, ready, started, frame, refresh = false, false
+    local cyan, white, gray = "D4C665", "F4F1EC", "BFB2A6"
+    local function canvas(layer, minw, minh)
+        local w,h = mp.get_osd_size()
+        if not w or not h or w < 1 or h < 1 then return end
+        local scale = math.min(math.max(1,h/720),w/minw,h/minh)
+        local W,H = math.floor(w/scale+0.5),math.floor(h/scale+0.5)
+        layer.res_x,layer.res_y,layer.z = W,H,1100
+        local ass = assdraw.ass_new()
+        local function box(x,y,bw,bh,r,col,a)
+            if bw <= 0 then return end
+            ass:new_event()
+            ass:append(fmt("{\\rDefault\\bord0\\shad0\\blur0\\1c&H%s&\\alpha&H%02X&}", col,a))
+            ass:an(7)
+            ass:pos(x,y)
+            ass:draw_start()
+            ass:round_rect_cw(0,0,bw,bh,math.min(r,bw/2,bh/2))
+            ass:draw_stop()
+        end
+        local function text(x,y,size,anchor,col,a,value,bold)
+            ass:new_event()
+            ass:append(fmt("{\\rDefault\\fnNoto Sans\\fs%d\\b%d\\bord0\\shad0\\q2\\1c&H%s&\\alpha&H%02X&}",size,bold and 1 or 0,col,a))
+            ass:an(anchor)
+            ass:pos(x,y)
+            ass:append(tostring(value):gsub("[{}\\%c]"," "):sub(1,24))
+        end
+        local function submit()
+            layer.data=ass.text
+            layer:update()
+        end
+        return W,H,box,text,submit
+    end
+    local function describe()
+        if not open then return end
+        local W,H,box,text,submit=canvas(panel,366,292)
+        if not W then return end
+        local x,y=math.floor((W-342)/2),math.floor((H-268)/2)
+        local get=mp.get_property_native
+        local v=get("current-tracks/video") or {}
+        local a=get("current-tracks/audio") or {}
+        local s=get("current-tracks/sub") or {}
+        local ap=get("audio-params") or {}
+        local function language(t)
+            if not t.id then return "Off" end
+            return (t.lang or "und"):upper()
+        end
+        local function codec(t)
+            return (t.codec or "—"):upper()
+        end
+        local w,h=get("width"),get("height")
+        local fps=get("container-fps") or get("estimated-vf-fps")
+        local bytes=get("file-size")
+        local size=bytes and (bytes>=1073741824 and fmt("%.2f GiB",bytes/1073741824)
+            or fmt("%.1f MiB",bytes/1048576)) or "—"
+        local hw=get("hwdec-current")
+        local channels=ap.channels or a["demux-channels"] or ""
+        local rows={
+            {"Resolution", w and h and fmt("%d × %d",w,h) or "—"},
+            {"Video codec",codec(v)},
+            {"Frame rate",fps and fmt("%.3f fps",fps) or "—"},
+            {"Decoding",hw and hw~="no" and hw or (v.id and "Software" or "—")},
+            {"Audio",a.id and (codec(a).."  "..channels) or "Off"},
+            {"Audio language",language(a)},
+            {"Subtitles",language(s)},
+            {"File size",size}
+        }
+        box(x,y,342,268,15,"36412A",20)
+        box(x+1,y+1,340,266,14,"211913",8)
+        text(x+18,y+24,19,4,white,0,"Media information",true)
+        text(x+324,y+24,14,6,cyan,0,"Ctrl+I")
+        box(x+18,y+45,306,1,0,"605139",25)
+        for i,row in ipairs(rows) do
+            local top=y+64+(i-1)*26
+            text(x+18,top,16,4,gray,0,row[1])
+            text(x+324,top,#row[2]>18 and 13 or 16,6,i==1 and cyan or white,0,row[2],i==1)
+        end
+        submit()
+    end
+    local function close()
+        open=false
+        if refresh then refresh:kill(); refresh=nil end
+        panel:remove()
+    end
+    local function toggle()
+        if open then return close() end
+        if mp.get_property_native("idle-active") then return end
+        open=true
+        describe()
+        refresh=mp.add_periodic_timer(1,describe)
+    end
+    mp.add_key_binding("Ctrl+i","media-info",toggle)
+    mp.register_script_message("plasma-info",toggle)
+    mp.observe_property("osd-dimensions","native",describe)
+    local label,value,ratio
+    local function animate()
+        local age=mp.get_time()-started
+        if age>=1.12 then toast:remove(); frame=nil; return end
+        local f=math.min(1,age/0.105,(1.12-age)/0.22)
+        local alpha=math.floor(255*(1-f)+0.5)
+        local W,H,box,text,submit=canvas(toast,248,160)
+        if W then
+            local x,y=math.floor((W-220)/2),math.floor(H*0.18-6*(1-f))
+            box(x,y,220,55,13,"211913",math.min(255,alpha+18))
+            text(x+16,y+21,16,4,white,alpha,label)
+            text(x+204,y+21,17,6,cyan,alpha,value,true)
+            box(x+16,y+39,188,4,2,"504439",alpha)
+            box(x+16,y+39,188*math.max(0,math.min(1,ratio)),4,2,cyan,alpha)
+            submit()
+        end
+        frame=mp.add_timeout(age>=0.105 and age<0.89 and (0.90-age) or 1/30,animate)
+    end
+    local previous={}
+    local function changed(name,n)
+        local old=previous[name]
+        previous[name]=n
+        if not ready or old==nil or n==nil or old==n then return end
+        if name=="volume" then
+            label,value,ratio="Volume",fmt("%.0f%%",n),n/math.max(1,mp.get_property_number("volume-max",100))
+        elseif name=="brightness" then
+            label,value,ratio="Brightness",fmt("%+d",n),(n+100)/200
+        else
+            label,value,ratio="Speed",fmt("%.2f×",n),n/2
+        end
+        if frame then frame:kill() end
+        local current=mp.get_time()
+        started=(started and current-started<0.9) and math.max(started,current-0.12) or current
+        mp.osd_message("",0)
+        animate()
+    end
+    for _,prop in ipairs({"volume","brightness","speed"}) do
+        mp.observe_property(prop,"number",changed)
+    end
+    mp.register_event("file-loaded",function() ready=true end)
+    mp.register_event("end-file",function()
+        ready=false
+        close()
+        if frame then frame:kill(); frame=nil end
+        toast:remove()
+    end)
+end)()

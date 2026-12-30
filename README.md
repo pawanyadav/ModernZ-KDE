@@ -1,4 +1,4 @@
-<h1 align="center">ModernZ-KDE · V1.1</h1>
+<h1 align="center">ModernZ-KDE · V1.2</h1>
 <p align="center"><strong>A compact on-screen controller for mpv on KDE Plasma</strong></p>
 <p align="center">
   <a href="#installation">Installation</a> ·
@@ -12,7 +12,7 @@
   <img width="937" alt="ModernZ-KDE player preview" src="https://github.com/user-attachments/assets/cf026f11-15e0-44b5-a454-886f27b55f1b" />
 </p>
 
-<p>Move the pointer toward the bottom of a video to reveal a dark gradient, an orange timeline and white playback controls. The bottom bar adapts to the width of the window. Move the pointer away and the controls fade after 1.5 seconds, leaving a thin progress line.</p>
+<p>Move the pointer toward the bottom of a video to reveal a dark gradient, a Plasma cyan timeline and white playback controls. The bottom bar adapts to the width of the window. Move the pointer away and the controls fade after 1.5 seconds, leaving a thin progress line in windowed mode.</p>
 
 <h2>What’s included</h2>
 <ul>
@@ -70,17 +70,23 @@ bash setup.sh</code></pre>
   </tbody>
 </table>
 
+<h2>Plasma controls</h2>
+<p>Move the pointer near the bottom to expand the 1 px line to 3 px. Pause to brighten it. In fullscreen the line fades after 1.5 seconds of inactivity during playback. Set <code>cinema_mode=no</code> to keep it visible, or <code>smart_line=no</code> to use the classic line. The translucent gradient uses soft edges without blurring video frames.</p>
+<p>With the full preset, press <kbd>Ctrl+i</kbd> or click the info button to toggle media details. Press <kbd>i</kbd> for mpv statistics. Volume, brightness and speed changes show a compact notification. Playback always starts from the beginning.</p>
 <h2 id="settings">Settings</h2>
-<p>Edit the installed <code>script-opts/modernz.conf</code> and restart mpv. The default look uses Fluent icons, Noto Sans and an orange seekbar.</p>
+<p>Edit the installed <code>script-opts/modernz.conf</code> and restart mpv. The default look uses Fluent icons, Noto Sans and a cyan seekbar.</p>
 <pre><code>layout=default
 icon_theme=fluent
 icon_style=mixed
 font=Noto Sans
-seekbarfg_color=#FF8232
+seekbarfg_color=#4697A5
 hidetimeout=1500
 persistent_progress=yes
-persistent_progress_height=2</code></pre>
-<p>Other layouts include <code>compact</code>, <code>mini</code> and <code>seekbar</code>. Set <code>persistent_progress=no</code> to hide the thin orange line. See <a href="modernz.conf">modernz.conf</a> for all controller options.</p>
+persistent_progress_height=1
+persistent_progress_color=#397D89
+smart_line=yes
+cinema_mode=yes</code></pre>
+<p>Other layouts include <code>compact</code>, <code>mini</code> and <code>seekbar</code>. Set <code>persistent_progress=no</code> to hide the thin cyan line. See <a href="modernz.conf">modernz.conf</a> for all controller options.</p>
 
 <h3>Full preset playback defaults</h3>
 <ul>
