@@ -1,4 +1,4 @@
--- ModernZ KDE Edition V1.0. Playback helpers for mpv on Linux.
+-- ModernZ KDE Edition V1.1. Playback helpers for mpv on Linux.
 local utils=require "mp.utils"
 local cfg={smart_tracks=true,pause_minimized=true,folder_queue=true,max_next=150}
 require("mp.options").read_options(cfg,"kdeplayer")

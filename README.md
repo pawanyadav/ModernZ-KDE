@@ -1,4 +1,4 @@
-<h1 align="center">ModernZ-KDE · V1.0</h1>
+<h1 align="center">ModernZ-KDE · V1.1</h1>
 <p align="center"><strong>A compact on-screen controller for mpv on KDE Plasma</strong></p>
 <p align="center">
   <a href="#installation">Installation</a> ·

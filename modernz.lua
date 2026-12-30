@@ -1,4 +1,4 @@
--- KDE Edition V1.0 | local modifications for mpv on Linux
+-- KDE Edition V1.1 | local modifications for mpv on Linux
 -- ModernZ v0.3.3 (https://github.com/Samillion/ModernZ)
 --
 -- This script is a derivative of the original mpv-osc-modern by maoiscat
